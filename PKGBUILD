@@ -1,25 +1,18 @@
 # Maintainer: Jacob McSwain <jacob@mcswain.dev>
-pkgname=cuttlefish-user-git
-epoch=1
-pkgver=r6181.20240702.8b6907327
+pkgname=cuttlefish-user
+pkgver=1.27.0
 pkgrel=1
 pkgdesc="Cuttlefish Android Virtual Device companion package contains set of tools and binaries required to boot up and manage Cuttlefish Android Virtual Device that are used in all deployments."
-arch=(any)
+arch=(x86_64)
 license=(Apache)
 url="https://github.com/google/android-cuttlefish"
 makedepends=("git" "go")
 depends=(
-    "cuttlefish-base-git"
-    "openssl"
-)
-provides=(
-  "${pkgname%-git}"
-)
-conflicts=(
-  "${pkgname%-git}"
+  "cuttlefish-base"
+  "openssl"
 )
 source=(
-  "${pkgname%-git}::git+https://github.com/google/android-cuttlefish.git"
+  https://github.com/google/android-cuttlefish/archive/refs/tags/v${pkgver}.tar.gz
   "0001-Fixup-init.d-service-to-be-used-in-usr-bin-for.patch"
   "cuttlefish-operator.service"
   "cuttlefish-user.install"
@@ -33,53 +26,38 @@ sha256sums=(
 install="cuttlefish-user.install"
 
 prepare() {
-  cd "$srcdir/${pkgname%-git}"
+  cd "$srcdir/android-cuttlefish-$pkgver"
 
   patch frontend/debian/cuttlefish-user.cuttlefish-operator.init < "${srcdir}"/0001-Fixup-init.d-service-to-be-used-in-usr-bin-for.patch
-  git log > git.log
 }
 
-pkgver() {
-  cd "$srcdir/${pkgname%-git}"
+build() {
+  cd "$srcdir/android-cuttlefish-$pkgver"
 
-  _rev="$(git rev-list --count HEAD)"
-  _date="$(git log -1 --date=format:"%Y%m%d" --format="%ad")"
-  _hash="$(git rev-parse --short HEAD)"
+  cd frontend
+  ./build-webui.sh
 
-  if [ -z "${_rev}" ]; then
-    error "Could not determine git commit count."
-    return 1
-  else
-    printf '%s' "r${_rev}.${_date}.${_hash}"
-  fi
+  cd src/operator
+  go get
+  go build -trimpath -o operator
 }
 
 package() {
-    install -Dm0644 ../cuttlefish-operator.service "$pkgdir/usr/lib/systemd/system/cuttlefish-operator.service"
+  cd "$srcdir/android-cuttlefish-$pkgver"
+  install -Dm0644 frontend/debian/copyright "$pkgdir"/usr/share/licenses/$pkgname/LICENSE
 
-    cd "$srcdir/${pkgname%-git}"
+  install -Dm0644 frontend/debian/cuttlefish-user.cuttlefish-operator.default "$pkgdir/etc/default/cuttlefish-operator"
+  install -Dm0755 frontend/debian/cuttlefish-user.cuttlefish-operator.init "$pkgdir/usr/bin/cuttlefish-operator"
 
-    install -Dm0644 frontend/debian/cuttlefish-user.cuttlefish-operator.default "$pkgdir/etc/default/cuttlefish-operator"
-    install -Dm0755 frontend/debian/cuttlefish-user.cuttlefish-operator.init "$pkgdir/usr/bin/cuttlefish-operator"
+  install -Dm0644 frontend/src/operator/intercept/js/server_connector.js "$pkgdir/usr/share/cuttlefish-common/operator/intercept/js/server_connector.js"
 
-    install -Dm0644 frontend/src/operator/intercept/js/server_connector.js "$pkgdir/usr/share/cuttlefish-common/operator/intercept/js/server_connector.js"
+  cd frontend
 
-    cd frontend
-    ./build-webui.sh
+  mkdir -p "$pkgdir/usr/share/cuttlefish-common/operator/static"
+  find src/operator/webui/dist/static -type f -exec install -Dm0644 "{}" "$pkgdir/usr/share/cuttlefish-common/operator/static/" \;
 
-    mkdir -p "$pkgdir/usr/share/cuttlefish-common/operator/static"
-    find src/operator/webui/dist/static -type f -exec install -Dm0644 "{}" "$pkgdir/usr/share/cuttlefish-common/operator/static/" \;
-
-    cd src/operator
-    go get
-    go build -trimpath -o operator
-    install -Dm0755 operator "$pkgdir/usr/lib/cuttlefish-common/bin/operator"
-
-    cd ../../..
-
-    install -Dm0644 frontend/debian/copyright "$pkgdir"/usr/share/licenses/$pkgname/LICENSE
-    install -Dm0644 frontend/debian/copyright "$pkgdir"/usr/share/doc/$pkgname/copyright
-    install -Dm0644 frontend/debian/changelog "$pkgdir"/usr/share/doc/$pkgname/changelog
+  cd src/operator
+  install -Dm0755 operator "$pkgdir/usr/lib/cuttlefish-common/bin/operator"
 }
 
 # vim: ft=sh:ts=4:sw=4:et:nowrap
